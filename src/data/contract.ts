@@ -65,6 +65,15 @@ export interface Observation {
   time:string;
   temperature:number|null;
   quality:'normal'|'estimated'|'missing';
+  instrument?:string;
+}
+
+export interface Link {
+  station:string;
+  from:string;
+  to:string;
+  instrument:string;
+  shared:number;
 }
 
 export interface Grid {
@@ -82,6 +91,7 @@ export interface Dataset {
   stations:Station[];
   observations:Observation[];
   grid:Grid;
+  links:Link[];
 }
 
 export interface Model {
@@ -116,7 +126,11 @@ function observation(input:unknown):Observation {
   requireThat(quality==='normal' || quality==='estimated' || quality==='missing','quality','状态无效');
   const temperature=quality==='missing'?null:number(raw.temperature,-100,100,'temperature');
   requireThat(quality!=='missing' || raw.temperature===null,'temperature','缺测行必须用 null');
-  return {station:identifier(raw.station,'station'),time:instant(raw.time,'time'),temperature,quality};
+  const row:Observation={station:identifier(raw.station,'station'),time:instant(raw.time,'time'),temperature,quality};
+  if(raw.instrument!==undefined) {
+    row.instrument=identifier(raw.instrument,'instrument');
+  }
+  return row;
 }
 
 export function cell(grid:Grid,i:number):Point|null {
@@ -141,17 +155,38 @@ function grid(input:unknown):Grid {
   return {x,y,columns,rows,dx,dy,terrain:terrain.map((value,i)=>value===null?null:number(value,-500,9000,'terrain '+i))};
 }
 
+function link(input:unknown,stations:ReadonlyMap<string,Station>):Link {
+  const raw=object(input,'配对');
+  const station=identifier(raw.station,'station');
+  const site=stations.get(station);
+  requireThat(site,'links','未注册的站点 '+station);
+  const from=instant(raw.from,'from');
+  const to=instant(raw.to,'to');
+  requireThat(from<to,'links','配对起始时刻须早于结束时刻');
+  // 共同误差方差即两次读数的协方差，不能超过该站自身的观测方差
+  return {station,from,to,instrument:identifier(raw.instrument,'instrument'),
+    shared:number(raw.shared,0,site.noise,'shared')};
+}
+
 export function readDataset(input:unknown):Dataset {
   const raw=object(input,'资料');
   const sites=records(raw.stations,1,300,'stations').map(station);
-  const known=new Set(sites.map(s=>s.id));
+  const known=new Map(sites.map(site=>[site.id,site]));
   requireThat(known.size===sites.length,'stations','重复站点');
   const observations=records(raw.observations,1,100_000,'observations').map(observation);
   for(const item of observations) {
     requireThat(known.has(item.station),'observations','未注册的站点 '+item.station);
   }
+  const links=records(raw.links??[],0,1000,'links').map(item=>link(item,known));
+  links.sort((a,b)=>a.station.localeCompare(b.station,'en')||a.from.localeCompare(b.from)||a.to.localeCompare(b.to));
+  const windows=new Set<string>();
+  for(const item of links) {
+    const key=item.station+'/'+item.from+'/'+item.to;
+    requireThat(!windows.has(key),'links','重复配对 '+key);
+    windows.add(key);
+  }
   sites.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
-  return {id:identifier(raw.id,'dataset'),stations:sites,observations,grid:grid(raw.grid)};
+  return {id:identifier(raw.id,'dataset'),stations:sites,observations,grid:grid(raw.grid),links};
 }
 
 export function readModel(input:unknown):Model {

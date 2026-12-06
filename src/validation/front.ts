@@ -5,11 +5,30 @@ import { type Surface,surface } from '../operator/surface.js';
 
 type CellState='outside'|'unsupported'|'possible-cooling'|'cooling'|'possible-warming'|'warming'|'quiet';
 type ZoneType='cooling'|'warming'|'possible-cooling'|'possible-warming';
+export type {CellState};
 export interface Cell {
   state:CellState;
   difference:number|null;
   bounds:[number,number]|null;
   stationOverlap:number|null;
+}
+
+// Confirmed and possible states are always read from the same change
+// interval, so every comparison method shares this single classification.
+export function classify(bounds:[number,number],difference:number,threshold:number,certain:boolean):CellState {
+  if(bounds[1]<=-threshold && certain) {
+    return 'cooling';
+  }
+  if(bounds[0]>=threshold && certain) {
+    return 'warming';
+  }
+  if(bounds[0]<=-threshold && difference<0) {
+    return 'possible-cooling';
+  }
+  if(bounds[1]>=threshold && difference>0) {
+    return 'possible-warming';
+  }
+  return 'quiet';
 }
 
 export interface Area {
@@ -47,17 +66,8 @@ export function assess(before:Surface,after:Surface,offset:number,threshold:numb
   const margin=z*(a.deviation+b.deviation);
   const bounds:[number,number]=[difference-margin,difference+margin];
   const certain=before.state[offset]==='estimated' && after.state[offset]==='estimated';
-  let state:CellState='quiet';
-  if(bounds[1]<=-threshold && certain) {
-    state='cooling';
-  } else if(bounds[0]>=threshold && certain) {
-    state='warming';
-  } else if(bounds[0]<=-threshold && difference<0) {
-    state='possible-cooling';
-  } else if(bounds[1]>=threshold && difference>0) {
-    state='possible-warming';
-  }
-  return {state,difference,bounds,stationOverlap:common(a.stations,b.stations)};
+  return {state:classify(bounds,difference,threshold,certain),difference,bounds,
+    stationOverlap:common(a.stations,b.stations)};
 }
 
 const types:ReadonlySet<CellState>=new Set(['cooling','warming','possible-cooling','possible-warming']);

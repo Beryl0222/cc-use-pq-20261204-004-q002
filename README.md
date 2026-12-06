@@ -13,7 +13,7 @@
 
 测试使用 npm test，端到端验收使用 npm run acceptance。编译后用 node dist/src/cli.js 调用各命令。
 
-输入 JSON 有 id、stations、observations 和 grid。站点包含 id、x、y、elevation、zone 及代表观测方差的 noise。读数包含 station、time、temperature 以及可选 quality。quality 可为 normal、estimated、missing。无读数填 null，估测读数保留但使用较大观测方差。时间是精确到秒的 UTC 字符串。grid 包含 x、y、rows、columns、dx、dy，terrain 按行填写格点海拔，null 代表地形外。每个格点是从左下坐标和给定间距展开的采样位置。
+输入 JSON 有 id、stations、observations 和 grid。站点包含 id、x、y、elevation、zone 及代表观测方差的 noise。读数包含 station、time、temperature 以及可选 quality。quality 可为 normal、estimated、missing。无读数填 null，估测读数保留但使用较大观测方差。读数可另带 instrument 记录仪器编号。时间是精确到秒的 UTC 字符串。grid 包含 x、y、rows、columns、dx、dy，terrain 按行填写格点海拔，null 代表地形外。每个格点是从左下坐标和给定间距展开的采样位置。可选 links 声明两时刻之间同站同仪器的共同误差：station、from、to、instrument 及 shared（共同误差方差，即两次读数的协方差，不得超过该站 noise）。没有 links 的旧数据仍按原办法比较。
 
 模型 JSON 有 id、rangeKm、crossRangeKm、azimuthDegrees、sill、nugget、lapsePerKm、horizonKm、neighbors、minNeighbors 和 maxStdDev。方位角从 x 轴转向 y 轴。选择邻站按平面距离，使用方向相关的局部 Matérn 核。标准差表示对潜在温度的估计，留出核查另计测量方差。变化区间保守地相加两个时刻的边际标准差，不能当成已估计跨时刻协方差。色标由使用者根据实际业务选择。
 
@@ -23,6 +23,7 @@
 - coverage 检查邻站的角度覆盖，sensitivity 检查逐站移除后的变化，altitude 扫描海拔和给定校正范围。
 - validate 可以留站或留整个站区，估测行不会用作核查真值。compare 以共同可比站点比较模型。calibrate 分离拟合与核查时刻，报告覆盖及区间尺度；不会改写模型。
 - changes 和 timeline 对照同一配置下连续时刻，区分确认变化、可能变化、平静和无支持格。transect 读取路线拐点数组并显示连续有证据的温度梯度。surveillance 观察单站反复偏离，保留缺测和断点。
+- shift 直接估计两个时刻之间的变化：核验 links 中同一仪器两次实测的配对，差值方差扣减其共同误差；换仪器、只测一侧、时间不符或仪器未登记的申报一律不配对并明示原因。每格区分成对、独立、单侧与无法核验的证据，给出默认与配对两种区间宽度、权重及假设，确认与可能状态依据同一变化区间，区间永不宽于保守求和。
 - variogram 给出方向距离箱中的原始半方差、噪声修正值及理论值。inventory 和 subset 可调查或另存所选采集。compare-surfaces 比较相同时刻不同配置和参与站点。
 - save、list、show、crop、stats、contributors、audit 按编号管理报告。归档以内容地址保存经校验的格网，同一语义结果可重用。recover 仅在确认原写进程退出且全部报告可读后清理遗留写锁。
 

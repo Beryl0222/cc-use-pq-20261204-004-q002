@@ -6,6 +6,7 @@ import { Observations } from './data/samples.js';
 import { explain,extract,statistics,surface } from './operator/surface.js';
 import { compareModels,validation } from './validation/cross.js';
 import { changes,timeline } from './validation/front.js';
+import { shift } from './validation/shift.js';
 import { variogram } from './validation/pairs.js';
 import { transect } from './validation/transect.js';
 import { surveillance } from './validation/stations.js';
@@ -24,6 +25,7 @@ const commands={
   compare:'--data DATA --profiles MODELS --time UTC [--mode station|zone --share N]',
   changes:'--data DATA --profile MODEL --from UTC --to UTC [--threshold N --z N --minimum N --diagonal 0|1]',
   timeline:'--data DATA --profile MODEL --times UTC,UTC [--threshold N]',
+  shift:'--data DATA --profile MODEL --from UTC --to UTC [--threshold N --z N --minimum N --diagonal 0|1]',
   variogram:'--data DATA --profile MODEL --time UTC --edges N,N [--direction N --tolerance N --estimated 0|1]',
   transect:'--data DATA --profile MODEL --time UTC --route FILE [--spacing KM --gradient N --z N]',
   surveillance:'--data DATA --profile MODEL --stations ID,ID [--gap HOURS --signal N]',
@@ -179,6 +181,15 @@ export function run(words:string[]):unknown {
       const options=compareOptions(args);
       args.end();
       return timeline(obs,profile,times,options);
+    }
+    case 'shift': {
+      const obs=inputs(args);
+      const profile=model(args);
+      const from=instant(args.take('--from'),'from');
+      const to=instant(args.take('--to'),'to');
+      const options=compareOptions(args);
+      args.end();
+      return shift(obs,profile,from,to,options);
     }
     case 'variogram': {
       const {observations,profile,time}=single(args);

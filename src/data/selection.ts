@@ -52,6 +52,7 @@ export function subset(data:Observations,condition:{name:string;zones?:unknown;t
   const observations=data.dataset.observations.filter(row=>times.has(row.time) && ids.has(row.station));
   requireThat(observations.length,'subset','选择范围没有记录');
   requireThat(new Set(observations.map(row=>row.time)).size===times.size,'subset','有选定时刻在所选站点无记录');
-  const dataset:Dataset={id:name,stations,observations,grid:data.dataset.grid};
+  const links=data.dataset.links.filter(row=>ids.has(row.station) && times.has(row.from) && times.has(row.to));
+  const dataset:Dataset={id:name,stations,observations,grid:data.dataset.grid,links};
   return new Observations(dataset);
 }

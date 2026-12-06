@@ -16,6 +16,22 @@ export interface Frame {
   duplicates:number;
 }
 
+export type PairFailure='missing-reading'|'not-measured'|'instrument-unknown'|'instrument-mismatch';
+
+export interface Pairing {
+  station:string;
+  instrument:string;
+  shared:number;
+}
+
+export interface Skipped {
+  station:string;
+  from:string;
+  to:string;
+  reason:PairFailure|'time-mismatch';
+  detail:string;
+}
+
 export function stable(value:unknown):string {
   return JSON.stringify(value,(_,v)=>{
     if(v===null || typeof v!=='object' || Array.isArray(v)) {
@@ -49,8 +65,8 @@ export class Observations {
       const index=key(row);
       const old=exact.get(index);
       if(old) {
-        requireThat(old.temperature===row.temperature && old.quality===row.quality,'observations',
-          '同站同一时刻有冲突 '+index);
+        requireThat(old.temperature===row.temperature && old.quality===row.quality && old.instrument===row.instrument,
+          'observations','同站同一时刻有冲突 '+index);
         duplicates++;
         this.repeated.set(row.time,(this.repeated.get(row.time)??0)+1);
         continue;
@@ -65,7 +81,7 @@ export class Observations {
     }
     this.times=ordered(this.byTime.keys());
     this.duplicates=duplicates;
-    this.signature=hash({id:dataset.id,stations:dataset.stations,grid:dataset.grid,
+    this.signature=hash({id:dataset.id,stations:dataset.stations,grid:dataset.grid,links:dataset.links,
       observations:ordered(exact.keys()).map(id=>exact.get(id))});
   }
 
@@ -92,6 +108,45 @@ export class Observations {
 
   zones():string[] {
     return ordered(new Set([...this.stations.values()].map(station=>station.zone)));
+  }
+
+  pairing(from:string,to:string):{paired:Pairing[];skipped:Skipped[]} {
+    const before=this.byTime.get(from);
+    const after=this.byTime.get(to);
+    requireThat(before && after,'time','采集中未登记该时刻');
+    const absent=(row:Observation|undefined)=>!row || row.quality==='missing' || row.temperature===null;
+    const paired:Pairing[]=[];
+    const skipped:Skipped[]=[];
+    for(const link of this.dataset.links) {
+      if(link.from!==from || link.to!==to) {
+        skipped.push({station:link.station,from:link.from,to:link.to,reason:'time-mismatch',
+          detail:'配对窗口与本次比对不一致'});
+        continue;
+      }
+      const a=before.get(link.station);
+      const b=after.get(link.station);
+      const base={station:link.station,from,to};
+      if(!a || !b || absent(a) || absent(b)) {
+        const both=(!a || absent(a)) && (!b || absent(b));
+        skipped.push({...base,reason:'missing-reading',detail:both?'两侧均无实测':'仅一侧有实测'});
+        continue;
+      }
+      if(a.quality!=='normal' || b.quality!=='normal') {
+        skipped.push({...base,reason:'not-measured',detail:'存在估测读数，不是两次实测'});
+        continue;
+      }
+      if(a.instrument===undefined || b.instrument===undefined) {
+        skipped.push({...base,reason:'instrument-unknown',detail:'读数未登记仪器，无法核验'});
+        continue;
+      }
+      if(a.instrument!==b.instrument || a.instrument!==link.instrument) {
+        skipped.push({...base,reason:'instrument-mismatch',
+          detail:'登记仪器 '+a.instrument+' 与 '+b.instrument+'，申报 '+link.instrument});
+        continue;
+      }
+      paired.push({station:link.station,instrument:link.instrument,shared:link.shared});
+    }
+    return {paired,skipped};
   }
 
   exclusions(zone:string):Set<string> {
